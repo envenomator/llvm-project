@@ -308,6 +308,14 @@ shouldCoalesce(MachineInstr *MI,
 
 bool Z80RegisterInfo::requiresVirtualBaseRegisters(
     const MachineFunction &MF) const {
+  // A virtual frame base freezes the local block before spills are known.
+  // Leave large buffers movable for orderFrameObjects at -Oz.
+  if (Is24Bit && MF.getFunction().hasMinSize()) {
+    const MachineFrameInfo &MFI = MF.getFrameInfo();
+    for (int FI = 0; FI < MFI.getObjectIndexEnd(); ++FI)
+      if (!MFI.isDeadObjectIndex(FI) && MFI.getObjectSize(FI) > 128)
+        return false;
+  }
   return true;
 }
 int64_t Z80RegisterInfo::getFrameIndexInstrOffset(const MachineInstr *MI,

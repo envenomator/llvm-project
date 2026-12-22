@@ -1,0 +1,65 @@
+# RUN: llc -mtriple=ez80-none-elf -verify-machineinstrs -run-pass=z80-branch-select -o - %s | FileCheck %s
+--- |
+  define void @immediate() minsize optsize { ret void }
+  define void @keep_live() minsize optsize { ret void }
+  define void @copies() minsize optsize { ret void }
+  define void @input_alias() minsize optsize { ret void }
+...
+---
+name: immediate
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $c
+    ; CHECK-LABEL: name: immediate
+    ; CHECK-NOT: LD8ri
+    ; CHECK: $a = LD8gg $c
+    ; CHECK-NEXT: ADD8ai -48
+    $d = LD8ri -48
+    $a = LD8gg $c
+    ADD8ar $d, implicit-def $a, implicit-def $f, implicit $a
+    RET24 implicit-def $spl, implicit $spl, implicit $a
+...
+---
+name: keep_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a, $ude
+    ; CHECK-LABEL: name: keep_live
+    ; CHECK: $d = LD8ri 1
+    ; CHECK-NEXT: AND8ar $d
+    $d = LD8ri 1
+    AND8ar $d, implicit-def $a, implicit-def $f, implicit $a
+    RET24 implicit-def $spl, implicit $spl, implicit $ude, implicit $a
+...
+---
+name: copies
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $uiy
+    ; CHECK-LABEL: name: copies
+    ; CHECK: $a = LD8go $uiy, 2
+    ; CHECK-NEXT: $l = LD8gg $a
+    ; CHECK-NEXT: RET24
+    $d = LD8go $uiy, 2
+    $a = LD8gg $d
+    $l = LD8gg $a
+    $a = LD8gg $l
+    RET24 implicit-def $spl, implicit $spl, implicit $a, implicit $l
+...
+---
+name: input_alias
+tracksRegLiveness: true
+body: |
+  bb.0:
+    ; CHECK-LABEL: name: input_alias
+    ; CHECK: $d = LD8ri 3
+    ; CHECK-NEXT: $a = LD8gg $d
+    ; CHECK-NEXT: ADD8ar $d
+    $d = LD8ri 3
+    $a = LD8gg $d
+    ADD8ar $d, implicit-def $a, implicit-def $f, implicit $a
+    RET24 implicit-def $spl, implicit $spl, implicit $a
+...

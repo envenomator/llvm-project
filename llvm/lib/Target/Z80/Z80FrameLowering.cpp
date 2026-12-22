@@ -220,6 +220,20 @@ bool Z80FrameLowering::isFPSaved(const MachineFunction &MF) const {
 bool Z80FrameLowering::hasReservedCallFrame(const MachineFunction &MF) const {
   return false; // call frames are not implemented yet
 }
+
+void Z80FrameLowering::orderFrameObjects(const MachineFunction &MF,
+                                         SmallVectorImpl<int> &Objects) const {
+  if (!Is24Bit || !MF.getFunction().hasMinSize())
+    return;
+
+  // IX-relative loads and stores have signed 8-bit displacements. Allocate
+  // small locals and spills first so large buffers do not displace them.
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  std::stable_partition(Objects.begin(), Objects.end(), [&](int FI) {
+    return MFI.getObjectSize(FI) <= 128;
+  });
+}
+
 bool Z80FrameLowering::needsFrameIndexResolution(
     const MachineFunction &MF) const {
   return TargetFrameLowering::needsFrameIndexResolution(MF) ||

@@ -30,6 +30,9 @@ class Z80FrameLowering : public TargetFrameLowering {
   unsigned SlotSize;
 
 public:
+  void orderFrameObjects(const MachineFunction &MF,
+                         SmallVectorImpl<int> &Objects) const override;
+
   explicit Z80FrameLowering(const Z80Subtarget &STI);
 
   /// Z80 has no alignment requirements.

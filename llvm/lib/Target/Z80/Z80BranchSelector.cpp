@@ -19,6 +19,7 @@
 #include "Z80InstrInfo.h"
 #include "Z80Subtarget.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 using namespace llvm;
 
@@ -377,10 +378,92 @@ void Z80BranchSelector::getAnalysisUsage(AnalysisUsage &AU) const {
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
+// GlobalISel byte pseudos expand after the usual late optimizations. Fold
+// their temporary registers before measuring branch displacements.
+static unsigned immediateOpcode(unsigned Opc) {
+  switch (Opc) {
+  case Z80::ADD8ar: return Z80::ADD8ai;
+  case Z80::SUB8ar: return Z80::SUB8ai;
+  case Z80::AND8ar: return Z80::AND8ai;
+  case Z80::OR8ar:  return Z80::OR8ai;
+  case Z80::XOR8ar: return Z80::XOR8ai;
+  case Z80::CP8ar:  return Z80::CP8ai;
+  default: return 0;
+  }
+}
+
+static bool foldByteTemps(MachineFunction &MF, const Z80InstrInfo &TII) {
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+  LiveRegUnits Live(TRI);
+  bool Changed = false;
+  for (auto &MBB : MF) {
+    Live.clear();
+    Live.addLiveOuts(MBB);
+    auto I = MBB.end();
+    while (I != MBB.begin()) {
+      MachineInstr &MI = *--I;
+      if (I != MBB.begin() && !MI.isBundled()) {
+        auto Prev = std::prev(I);
+        if (unsigned Opc = immediateOpcode(MI.getOpcode())) {
+          Register R = MI.getOperand(0).getReg();
+          // The expansion can insert LD A,src between the constant and ALU.
+          if (Prev != MBB.begin() && Prev->getOpcode() == Z80::LD8gg &&
+              Prev->getOperand(0).getReg() == Z80::A &&
+              Prev->getNumOperands() == 2 && !Prev->isBundled() &&
+              !Prev->readsRegister(R, &TRI))
+            --Prev;
+          if (R != Z80::A && Prev->getOpcode() == Z80::LD8ri &&
+              Prev->getNumOperands() == 2 && !Prev->isBundled() &&
+              Prev->getOperand(0).getReg() == R && Prev->getOperand(1).isImm() &&
+              !MI.getOperand(0).isUndef() && Live.available(R)) {
+            MI.setDesc(TII.get(Opc));
+            MI.getOperand(0).ChangeToImmediate(Prev->getOperand(1).getImm());
+            Prev->eraseFromParent();
+            Changed = true;
+          }
+        } else if (MI.getOpcode() == Z80::LD8gg && MI.getNumOperands() == 2 &&
+                   !MI.getOperand(1).isUndef() && !Prev->isBundled() &&
+                   Prev->getNumOperands() == Prev->getNumExplicitOperands()) {
+          unsigned P = Prev->getOpcode();
+          Register Dst = MI.getOperand(0).getReg();
+          Register Tmp = MI.getOperand(1).getReg();
+          if ((P == Z80::LD8gg || P == Z80::LD8go || P == Z80::LD8gp) &&
+              Prev->getOperand(0).getReg() == Tmp) {
+            // LD r,A; LD A,r leaves A unchanged even if r remains live.
+            if (P == Z80::LD8gg && Prev->getOperand(1).getReg() == Dst &&
+                !Prev->getOperand(1).isUndef()) {
+              Prev->getOperand(1).setIsKill(false);
+              ++I;
+              MI.eraseFromParent();
+              Changed = true;
+              continue;
+            }
+            // Retarget a load instead of copying a dead temporary.
+            if (Live.available(Tmp) && !Prev->getOperand(0).isDead()) {
+              Prev->getOperand(0).setReg(Dst);
+              Prev->getOperand(0).setIsDead(MI.getOperand(0).isDead());
+              ++I;
+              MI.eraseFromParent();
+              Changed = true;
+              continue;
+            }
+          }
+        }
+      }
+      Live.stepBackward(MI);
+    }
+  }
+  return Changed;
+}
+
 bool Z80BranchSelector::runOnMachineFunction(MachineFunction &MF) {
   bool Changed = false;
   auto &STI = MF.getSubtarget<Z80Subtarget>();
   auto &TII = *STI.getInstrInfo();
+
+  if (STI.is24Bit() && MF.getFunction().hasMinSize() &&
+      MF.getRegInfo().tracksLiveness())
+    Changed |= foldByteTemps(MF, TII);
 
   // ld[.il] (0).bc
   const BranchTracker::Offset LongestInstructionSize =

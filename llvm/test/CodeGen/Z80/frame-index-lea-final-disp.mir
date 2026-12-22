@@ -1,4 +1,12 @@
-# RUN: llc -mtriple=ez80 -run-pass=prologepilog -o - %s | FileCheck %s
+# RUN: llc -mtriple=ez80 -stack-symbol-ordering=false -run-pass=prologepilog -o - %s | FileCheck %s
+# RUN: llc -mtriple=ez80 -run-pass=prologepilog -o - %s | FileCheck %s --check-prefix=ORDERED
+#
+# Preserve the original layout to exercise the displacement fallback above.
+# With -Oz ordering, the spill slots should instead be directly addressable.
+# ORDERED-LABEL: name: repro
+# ORDERED: bb.3.for.body:
+# ORDERED: LD88or $uix, -11, killed $iy
+# ORDERED-NEXT: $uhl = LD24ro $uix, -9
 
 # Check that large frame-index rewrites can keep a legal nonzero final
 # displacement instead of fully chunking the address adjustment into LEAs.

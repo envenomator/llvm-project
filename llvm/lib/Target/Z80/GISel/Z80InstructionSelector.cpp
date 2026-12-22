@@ -2556,7 +2556,20 @@ Z80InstructionSelector::foldCompare(MachineInstr &I, MachineIRBuilder &MIB,
 
   SmallVector<SrcOp, 2> Ops = {RHSReg};
   if (ConstRHS) {
-    if (!ConstRHS->Value && (CC == Z80::COND_Z || CC == Z80::COND_NZ)) {
+    // For equality, adjust modulo 2^24 and test for zero. This avoids
+    // materializing a three-byte constant in a second register.
+    if (F.hasMinSize() && OpSize == 24 && MRI.hasOneNonDBGUse(LHSReg) &&
+        (CC == Z80::COND_Z || CC == Z80::COND_NZ) &&
+        (ConstRHS->Value.isOne() || ConstRHS->Value.isAllOnes())) {
+      unsigned AdjustOpc = ConstRHS->Value.isOne() ? Z80::DEC24r : Z80::INC24r;
+      auto Adjust = MIB.buildInstr(AdjustOpc, {OpTy}, {LHSReg});
+      if (!constrainSelectedInstRegOperands(*Adjust, TII, TRI, RBI))
+        return Z80::COND_INVALID;
+      Opc = Z80::Cmp24a0;
+      Ops = {Adjust.getReg(0)};
+      Reg = {};
+    } else if (!ConstRHS->Value &&
+               (CC == Z80::COND_Z || CC == Z80::COND_NZ)) {
       if (OpSize == 8) {
         Register SrcReg;
         int64_t Mask;

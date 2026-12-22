@@ -1,0 +1,180 @@
+name: eZ80 release
+run-name: Release ${{ inputs.tag }} from ${{ inputs.source_branch || github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: Source branch to build (leave blank for the workflow branch)
+        type: string
+      linux:
+        description: Linux (Ubuntu 22.04)
+        type: boolean
+        default: true
+      macos:
+        description: macOS 15 (Apple Silicon)
+        type: boolean
+        default: true
+      tag:
+        description: New release tag (for example v1.2.3)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.platforms.outputs.matrix }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Select build platforms
+        id: platforms
+        env:
+          LINUX: ${{ inputs.linux }}
+          MACOS: ${{ inputs.macos }}
+        run: |
+          if [[ "$LINUX" != true && "$MACOS" != true ]]; then
+            echo "::error::Select at least one platform."
+            exit 1
+          fi
+          matrix=$(jq -cn '{include: [
+            ({runner: "ubuntu-22.04", platform: "ubuntu_x86_64"} | select(env.LINUX == "true")),
+            ({runner: "macos-15", platform: "macOS_arm64"} | select(env.MACOS == "true"))
+          ]}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve source branch
+        id: source
+        env:
+          BRANCH: ${{ inputs.source_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$GITHUB_SHA"
+          if [[ -n "$BRANCH" ]]; then
+            git check-ref-format "refs/heads/$BRANCH"
+            encoded=$(jq -rn --arg branch "$BRANCH" '$branch | @uri')
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq '.object.sha')
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Validate release tag
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]] || {
+            echo "Use a tag like v1.2.3 or v1.2.3-rc.1"
+            exit 1
+          }
+          git check-ref-format "refs/tags/$TAG"
+          matches=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$TAG" <<< "$matches"; then
+            echo "Tag $TAG already exists. Choose a new release tag."
+            exit 1
+          fi
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      CC: clang
+      CXX: clang++
+      CFLAGS: -std=c17
+      CXXFLAGS: -std=c++17
+      SCCACHE_GHA_ENABLED: 'true'
+      ARCHIVE: ez80-clang_${{ matrix.platform }}_${{ inputs.tag }}.zip
+    steps:
+      - name: Check out the resolved source commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            cmake
+            third-party
+            llvm
+            clang
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build zip
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: command -v ninja || brew install ninja
+
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          version: v0.12.0
+
+      - name: Configure LLVM and Clang
+        run: >-
+          cmake -S llvm -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DLLVM_ENABLE_PROJECTS=clang
+          -DLLVM_TARGETS_TO_BUILD=
+          -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Z80
+          -DLLVM_TARGET_ARCH=ez80
+          -DLLVM_PARALLEL_LINK_JOBS=1
+          -DLLVM_STATIC_LINK_CXX_STDLIB=ON
+          -DLLVM_ENABLE_LTO=OFF
+          -DLLVM_ENABLE_ZSTD=OFF
+          -DLLVM_INCLUDE_EXAMPLES=OFF
+          -DLLVM_INCLUDE_TESTS=OFF
+          -DCLANG_INCLUDE_TESTS=OFF
+          -DBUILD_SHARED_LIBS=OFF
+          -DLLVM_LINK_LLVM_DYLIB=OFF
+          -DCLANG_LINK_CLANG_DYLIB=OFF
+
+      - name: Build and package the release tools
+        run: |
+          cmake --build build --target clang llvm-link --parallel
+          cp build/bin/clang ez80-clang
+          cp build/bin/llvm-link ez80-link
+          strip ez80-clang ez80-link
+          zip "$ARCHIVE" ez80-clang ez80-link
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        if: inputs.linux
+        with:
+          name: ubuntu_x86_64
+      - uses: actions/download-artifact@v8
+        if: inputs.macos
+        with:
+          name: macOS_arm64
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+          MATRIX: ${{ needs.prepare.outputs.matrix }}
+        run: |
+          files=()
+          for platform in $(jq -r '.include[].platform' <<< "$MATRIX"); do
+            archive="ez80-clang_${platform}_$TAG.zip"
+            test -s "$archive"
+            files+=("$archive")
+          done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" --title "$TAG" --generate-notes "${files[@]}"

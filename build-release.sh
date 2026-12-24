@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: build-ez80.sh [tag]   (optional version suffix)
+# Usage: build-release.sh [tag]   (optional version suffix)
 # Override LLVM_PROJECT to build another checkout, or BUILD_DIR to relocate the build.
 set -eu
 
@@ -13,16 +13,8 @@ if [ "$#" -gt 1 ]; then
 fi
 
 root=${LLVM_PROJECT:-"$HOME/source/llvm-project"}
+os=$(uname -s)
 arch=$(uname -m)
-case $(uname -s) in
-    Darwin) os=macOS ;;
-    Linux)
-        os=linux
-        if [ -r /etc/os-release ]; then
-            os=$(. /etc/os-release && printf '%s' "${ID:-linux}")
-        fi ;;
-    *) echo "Supported hosts are Linux and macOS" >&2; exit 1 ;;
-esac
 platform=${os}_${arch}
 build=${BUILD_DIR:-"$root/build-ez80-$platform"}
 archive=ez80-clang_${platform}${tag:+_$tag}.zip
@@ -34,7 +26,7 @@ if command -v sccache >/dev/null 2>&1; then
 fi
 # Avoid Ninja relinking installed tools when CMake cannot detect ELF support.
 set --
-if [ "$(uname -s)" = Linux ]; then
+if [ "$os" = Linux ]; then
     set -- -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
 fi
 cmake -S "$root/llvm" -B "$build" -G Ninja "$@" \

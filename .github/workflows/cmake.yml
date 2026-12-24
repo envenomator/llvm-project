@@ -41,8 +41,8 @@ jobs:
             exit 1
           fi
           matrix=$(jq -cn '{include: [
-            ({runner: "ubuntu-22.04", platform: "ubuntu_x86_64"} | select(env.LINUX == "true")),
-            ({runner: "macos-26", platform: "macOS_arm64"} | select(env.MACOS == "true"))
+            ({runner: "ubuntu-22.04"} | select(env.LINUX == "true")),
+            ({runner: "macos-26"} | select(env.MACOS == "true"))
           ]}')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -89,7 +89,6 @@ jobs:
       CFLAGS: -std=c17
       CXXFLAGS: -std=c++17
       SCCACHE_GHA_ENABLED: 'true'
-      ARCHIVE: ez80-clang_${{ matrix.platform }}_${{ inputs.tag }}.zip
     steps:
       - name: Check out the resolved source commit
         uses: actions/checkout@v7
@@ -136,16 +135,20 @@ jobs:
           -DCLANG_LINK_CLANG_DYLIB=OFF
 
       - name: Build and package the release tools
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
+          archive="ez80-clang_$(uname -s)_$(uname -m)_$TAG.zip"
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
           cmake --build build --target clang llvm-link --parallel
           cp build/bin/clang ez80-clang
           cp build/bin/llvm-link ez80-link
           strip ez80-clang ez80-link
-          zip "$ARCHIVE" ez80-clang ez80-link
+          zip "$archive" ez80-clang ez80-link
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.platform }}
+          name: release-${{ matrix.runner }}
           path: ${{ env.ARCHIVE }}
           if-no-files-found: error
 
@@ -156,13 +159,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
-        if: inputs.linux
         with:
-          name: ubuntu_x86_64
-      - uses: actions/download-artifact@v8
-        if: inputs.macos
-        with:
-          name: macOS_arm64
+          pattern: release-*
+          merge-multiple: true
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -170,11 +169,11 @@ jobs:
           SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
           MATRIX: ${{ needs.prepare.outputs.matrix }}
         run: |
-          files=()
-          for platform in $(jq -r '.include[].platform' <<< "$MATRIX"); do
-            archive="ez80-clang_${platform}_$TAG.zip"
+          shopt -s nullglob
+          files=(ez80-clang_*_*_"$TAG".zip)
+          [[ ${#files[@]} -eq $(jq '.include | length' <<< "$MATRIX") ]]
+          for archive in "${files[@]}"; do
             test -s "$archive"
-            files+=("$archive")
           done
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --target "$SOURCE_SHA" --title "$TAG" --generate-notes "${files[@]}"

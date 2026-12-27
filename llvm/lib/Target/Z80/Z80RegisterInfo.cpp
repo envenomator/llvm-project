@@ -161,20 +161,13 @@ BitVector Z80RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   // Set the program-counter register as reserved.
   Reserved.set(getProgramCounter());
 
-  // Set the frame-pointer register and its aliases as reserved if needed.
-  // only reserve when a frame pointer is actually used
-  const Z80FrameLowering *TFI = getFrameLowering(MF);
-  // with -Oz, __frameset ALWAYS sets up IX as the frame pointer, regardless of
-  // what hasFP() returns at this point. reserve IX unconditionally for
-  // -Oz to prevent register allocation from using IX as a general register
-  // there might be a better way of going about this
-  bool NeedsFP = TFI->hasFP(MF) || MF.getFunction().hasOptSize();
-  if (NeedsFP) {
-    Register FPReg = Is24Bit ? Z80::UIX : Z80::IX;
-    for (MCRegAliasIterator I(FPReg, this, /*IncludeSelf=*/true); I.isValid();
+  // IX must stay reserved even when no frame exists yet: register allocation
+  // can create spill slots, which require IX as the frame pointer.
+  for (Register Reg :
+       {Register(Is24Bit ? Z80::UIX : Z80::IX), getFrameRegister(MF)})
+    for (MCRegAliasIterator I(Reg, this, /*IncludeSelf=*/true); I.isValid();
          ++I)
       Reserved.set(*I);
-  }
 
   // reserve IY when used as secondary frame base for deep stack access
   // This decision needs to be made here (before register allocation) to

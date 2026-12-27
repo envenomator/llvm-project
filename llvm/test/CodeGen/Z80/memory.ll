@@ -753,9 +753,9 @@ define i64 @load.p2i64.1() {
 ; Z80-LABEL: load.p2i64.1:
 ; Z80:       ; %bb.0:
 ; Z80-NEXT:    push ix
-; Z80-NEXT:    push ix
 ; Z80-NEXT:    ld ix, 0
 ; Z80-NEXT:    add ix, sp
+; Z80-NEXT:    push hl
 ; Z80-NEXT:    dec sp
 ; Z80-NEXT:    ld e, 1
 ; Z80-NEXT:    in a, (1)
@@ -772,17 +772,17 @@ define i64 @load.p2i64.1() {
 ; Z80-NEXT:    add a, 3
 ; Z80-NEXT:    ld c, a
 ; Z80-NEXT:    in a, (c)
-; Z80-NEXT:    ld iyh, a
+; Z80-NEXT:    ld (ix - 2), a
 ; Z80-NEXT:    ld a, e
 ; Z80-NEXT:    add a, 4
 ; Z80-NEXT:    ld c, a
 ; Z80-NEXT:    in a, (c)
-; Z80-NEXT:    ld ixl, a
+; Z80-NEXT:    ld (ix - 3), a
 ; Z80-NEXT:    ld a, e
 ; Z80-NEXT:    add a, 5
 ; Z80-NEXT:    ld c, a
 ; Z80-NEXT:    in a, (c)
-; Z80-NEXT:    ld ixh, a
+; Z80-NEXT:    ld iyh, a
 ; Z80-NEXT:    ld a, e
 ; Z80-NEXT:    add a, 6
 ; Z80-NEXT:    ld c, a
@@ -794,23 +794,22 @@ define i64 @load.p2i64.1() {
 ; Z80-NEXT:    in a, (c)
 ; Z80-NEXT:    ld h, (ix - 1) ; 1-byte Folded Reload
 ; Z80-NEXT:    ld e, d
-; Z80-NEXT:    ld d, iyh
-; Z80-NEXT:    ld c, ixl
-; Z80-NEXT:    ld b, ixh
+; Z80-NEXT:    ld d, (ix - 2) ; 1-byte Folded Reload
+; Z80-NEXT:    ld c, (ix - 3) ; 1-byte Folded Reload
+; Z80-NEXT:    ld b, iyh
 ; Z80-NEXT:    ; kill: def $iyl killed $iyl def $iy
 ; Z80-NEXT:    ld iyh, a
-; Z80-NEXT:    inc sp
-; Z80-NEXT:    pop ix
+; Z80-NEXT:    ld sp, ix
 ; Z80-NEXT:    pop ix
 ; Z80-NEXT:    ret
 ;
 ; EZ80-CODE16-LABEL: load.p2i64.1:
 ; EZ80-CODE16:       ; %bb.0:
 ; EZ80-CODE16-NEXT:    push ix
-; EZ80-CODE16-NEXT:    push ix
 ; EZ80-CODE16-NEXT:    ld ix, 0
 ; EZ80-CODE16-NEXT:    add ix, sp
-; EZ80-CODE16-NEXT:    dec sp
+; EZ80-CODE16-NEXT:    lea hl, ix - 3
+; EZ80-CODE16-NEXT:    ld sp, hl
 ; EZ80-CODE16-NEXT:    ld e, 1
 ; EZ80-CODE16-NEXT:    in a, (1)
 ; EZ80-CODE16-NEXT:    ld l, a
@@ -826,17 +825,17 @@ define i64 @load.p2i64.1() {
 ; EZ80-CODE16-NEXT:    add a, 3
 ; EZ80-CODE16-NEXT:    ld c, a
 ; EZ80-CODE16-NEXT:    in a, (c)
-; EZ80-CODE16-NEXT:    ld iyh, a
+; EZ80-CODE16-NEXT:    ld (ix - 2), a
 ; EZ80-CODE16-NEXT:    ld a, e
 ; EZ80-CODE16-NEXT:    add a, 4
 ; EZ80-CODE16-NEXT:    ld c, a
 ; EZ80-CODE16-NEXT:    in a, (c)
-; EZ80-CODE16-NEXT:    ld ixl, a
+; EZ80-CODE16-NEXT:    ld (ix - 3), a
 ; EZ80-CODE16-NEXT:    ld a, e
 ; EZ80-CODE16-NEXT:    add a, 5
 ; EZ80-CODE16-NEXT:    ld c, a
 ; EZ80-CODE16-NEXT:    in a, (c)
-; EZ80-CODE16-NEXT:    ld ixh, a
+; EZ80-CODE16-NEXT:    ld iyh, a
 ; EZ80-CODE16-NEXT:    ld a, e
 ; EZ80-CODE16-NEXT:    add a, 6
 ; EZ80-CODE16-NEXT:    ld c, a
@@ -848,13 +847,12 @@ define i64 @load.p2i64.1() {
 ; EZ80-CODE16-NEXT:    in a, (c)
 ; EZ80-CODE16-NEXT:    ld h, (ix - 1) ; 1-byte Folded Reload
 ; EZ80-CODE16-NEXT:    ld e, d
-; EZ80-CODE16-NEXT:    ld d, iyh
-; EZ80-CODE16-NEXT:    ld c, ixl
-; EZ80-CODE16-NEXT:    ld b, ixh
+; EZ80-CODE16-NEXT:    ld d, (ix - 2) ; 1-byte Folded Reload
+; EZ80-CODE16-NEXT:    ld c, (ix - 3) ; 1-byte Folded Reload
+; EZ80-CODE16-NEXT:    ld b, iyh
 ; EZ80-CODE16-NEXT:    ; kill: def $iyl killed $iyl def $iy
 ; EZ80-CODE16-NEXT:    ld iyh, a
-; EZ80-CODE16-NEXT:    inc sp
-; EZ80-CODE16-NEXT:    pop ix
+; EZ80-CODE16-NEXT:    ld sp, ix
 ; EZ80-CODE16-NEXT:    pop ix
 ; EZ80-CODE16-NEXT:    ret
 ;
@@ -1315,15 +1313,18 @@ define i32 @load.p3i32.1() {
 ; Z80-LABEL: load.p3i32.1:
 ; Z80:       ; %bb.0:
 ; Z80-NEXT:    push ix
+; Z80-NEXT:    ld ix, 0
+; Z80-NEXT:    add ix, sp
+; Z80-NEXT:    push hl
 ; Z80-NEXT:    ld iyl, 1
 ; Z80-NEXT:    ld iyh, 0
 ; Z80-NEXT:    ld c, iyl
 ; Z80-NEXT:    ld b, iyh
 ; Z80-NEXT:    in a, (c)
-; Z80-NEXT:    ld ixl, a
+; Z80-NEXT:    ld (ix - 1), a
 ; Z80-NEXT:    inc bc
 ; Z80-NEXT:    in a, (c)
-; Z80-NEXT:    ld ixh, a
+; Z80-NEXT:    ld (ix - 2), a
 ; Z80-NEXT:    ld de, 2
 ; Z80-NEXT:    ex de, hl
 ; Z80-NEXT:    ld e, iyl
@@ -1338,12 +1339,11 @@ define i32 @load.p3i32.1() {
 ; Z80-NEXT:    ld c, iyl
 ; Z80-NEXT:    ld b, iyh
 ; Z80-NEXT:    in c, (c)
-; Z80-NEXT:    ex de, hl
-; Z80-NEXT:    ld e, ixl
-; Z80-NEXT:    ld d, ixh
-; Z80-NEXT:    ex de, hl
+; Z80-NEXT:    ld l, (ix - 1) ; 1-byte Folded Reload
+; Z80-NEXT:    ld h, (ix - 2) ; 1-byte Folded Reload
 ; Z80-NEXT:    ld e, a
 ; Z80-NEXT:    ld d, c
+; Z80-NEXT:    ld sp, ix
 ; Z80-NEXT:    pop ix
 ; Z80-NEXT:    ret
 ;
@@ -1396,11 +1396,11 @@ define i64 @load.p3i64.1() {
 ; Z80-LABEL: load.p3i64.1:
 ; Z80:       ; %bb.0:
 ; Z80-NEXT:    push ix
-; Z80-NEXT:    push ix
 ; Z80-NEXT:    ld ix, 0
 ; Z80-NEXT:    add ix, sp
-; Z80-NEXT:    push hl
-; Z80-NEXT:    dec sp
+; Z80-NEXT:    ld hl, -5
+; Z80-NEXT:    add hl, sp
+; Z80-NEXT:    ld sp, hl
 ; Z80-NEXT:    ld iyl, 1
 ; Z80-NEXT:    ld iyh, 0
 ; Z80-NEXT:    ld c, iyl
@@ -1447,7 +1447,7 @@ define i64 @load.p3i64.1() {
 ; Z80-NEXT:    ld c, l
 ; Z80-NEXT:    ld b, h
 ; Z80-NEXT:    in a, (c)
-; Z80-NEXT:    ld ixh, a
+; Z80-NEXT:    ld (ix - 4), a
 ; Z80-NEXT:    ld bc, 6
 ; Z80-NEXT:    ex de, hl
 ; Z80-NEXT:    ld e, iyl
@@ -1457,7 +1457,7 @@ define i64 @load.p3i64.1() {
 ; Z80-NEXT:    ld c, l
 ; Z80-NEXT:    ld b, h
 ; Z80-NEXT:    in a, (c)
-; Z80-NEXT:    ld ixl, a
+; Z80-NEXT:    ld (ix - 5), a
 ; Z80-NEXT:    ld bc, 7
 ; Z80-NEXT:    add iy, bc
 ; Z80-NEXT:    ld c, iyl
@@ -1468,24 +1468,23 @@ define i64 @load.p3i64.1() {
 ; Z80-NEXT:    ld e, d
 ; Z80-NEXT:    ld d, (ix - 2) ; 1-byte Folded Reload
 ; Z80-NEXT:    ld c, (ix - 3) ; 1-byte Folded Reload
-; Z80-NEXT:    ld b, ixh
+; Z80-NEXT:    ld b, (ix - 4) ; 1-byte Folded Reload
 ; Z80-NEXT:    push af
-; Z80-NEXT:    ld a, ixl
+; Z80-NEXT:    ld a, (ix - 5) ; 1-byte Folded Reload
 ; Z80-NEXT:    ld iyl, a
 ; Z80-NEXT:    pop af
 ; Z80-NEXT:    ld iyh, a
 ; Z80-NEXT:    ld sp, ix
-; Z80-NEXT:    pop ix
 ; Z80-NEXT:    pop ix
 ; Z80-NEXT:    ret
 ;
 ; EZ80-CODE16-LABEL: load.p3i64.1:
 ; EZ80-CODE16:       ; %bb.0:
 ; EZ80-CODE16-NEXT:    push ix
-; EZ80-CODE16-NEXT:    push ix
 ; EZ80-CODE16-NEXT:    ld ix, 0
 ; EZ80-CODE16-NEXT:    add ix, sp
-; EZ80-CODE16-NEXT:    push hl
+; EZ80-CODE16-NEXT:    lea hl, ix - 4
+; EZ80-CODE16-NEXT:    ld sp, hl
 ; EZ80-CODE16-NEXT:    ld iyl, 1
 ; EZ80-CODE16-NEXT:    ld iyh, 0
 ; EZ80-CODE16-NEXT:    lea bc, iy + 0
@@ -1502,10 +1501,10 @@ define i64 @load.p3i64.1() {
 ; EZ80-CODE16-NEXT:    ld (ix - 2), a
 ; EZ80-CODE16-NEXT:    lea bc, iy + 5
 ; EZ80-CODE16-NEXT:    in a, (c)
-; EZ80-CODE16-NEXT:    ld ixh, a
+; EZ80-CODE16-NEXT:    ld (ix - 3), a
 ; EZ80-CODE16-NEXT:    lea bc, iy + 6
 ; EZ80-CODE16-NEXT:    in a, (c)
-; EZ80-CODE16-NEXT:    ld ixl, a
+; EZ80-CODE16-NEXT:    ld (ix - 4), a
 ; EZ80-CODE16-NEXT:    lea bc, iy + 7
 ; EZ80-CODE16-NEXT:    in a, (c)
 ; EZ80-CODE16-NEXT:    ; kill: def $l killed $l def $hl
@@ -1513,14 +1512,13 @@ define i64 @load.p3i64.1() {
 ; EZ80-CODE16-NEXT:    ld e, d
 ; EZ80-CODE16-NEXT:    ld d, (ix - 1) ; 1-byte Folded Reload
 ; EZ80-CODE16-NEXT:    ld c, (ix - 2) ; 1-byte Folded Reload
-; EZ80-CODE16-NEXT:    ld b, ixh
+; EZ80-CODE16-NEXT:    ld b, (ix - 3) ; 1-byte Folded Reload
 ; EZ80-CODE16-NEXT:    push af
-; EZ80-CODE16-NEXT:    ld a, ixl
+; EZ80-CODE16-NEXT:    ld a, (ix - 4) ; 1-byte Folded Reload
 ; EZ80-CODE16-NEXT:    ld iyl, a
 ; EZ80-CODE16-NEXT:    pop af
 ; EZ80-CODE16-NEXT:    ld iyh, a
 ; EZ80-CODE16-NEXT:    ld sp, ix
-; EZ80-CODE16-NEXT:    pop ix
 ; EZ80-CODE16-NEXT:    pop ix
 ; EZ80-CODE16-NEXT:    ret
 ;

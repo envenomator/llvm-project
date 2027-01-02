@@ -7351,12 +7351,15 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
   // The mask is unnecessary if the table has holes but the default destination
   // is unreachable, as in that case the holes must also be unreachable.
   bool NeedMask = AllHolesArePoison && DefaultIsReachable;
+  unsigned MaskWidth = 0;
   if (NeedMask) {
     // As an extra penalty for the validity test we require more cases.
     if (SI->getNumCases() < 4) // FIXME: Find best threshold value (benchmark).
       return false;
     if (!DL.fitsInLegalInteger(TableSize))
       return false;
+    // Round up to a power of two of at least 8 bits to avoid illegal types.
+    MaskWidth = NextPowerOf2(std::max(7ULL, TableSize - 1ULL));
   }
 
   if (!shouldBuildLookupTable(SI, TableSize, TTI, DL, ResultTypes))
@@ -7394,6 +7397,7 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
 
   // Keep track of the switch replacement for each phi
   SmallDenseMap<PHINode *, SwitchReplacement> PhiToReplacementMap;
+  bool HasBooleanBitmap = false;
   for (PHINode *PHI : PHIs) {
     const auto &ResultList = ResultLists[PHI];
 
@@ -7404,6 +7408,7 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
     StringRef FuncName = Fn->getName();
     SwitchReplacement Replacement(*Fn->getParent(), TableSize, TableIndexOffset,
                                   ResultList, DefaultVal, DL, FuncName);
+    HasBooleanBitmap |= Replacement.isBitMap() && ResultType->isIntegerTy(1);
     PhiToReplacementMap.insert({PHI, Replacement});
   }
 
@@ -7428,6 +7433,22 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
   if (!ConvertSwitchToLookupTable &&
       (AnyLookupTables || AnyBitMaps || NeedMask))
     return false;
+
+  // Hole checks and boolean bitmaps both need a variable shift, which
+  // can be a libcall. A range starting at zero can fold into a single
+  // unsigned comparison. Keep the switch if the shift alone costs at least
+  // one basic operation per case. Preserve offset tables because their
+  // bounds check can reject out-of-range inputs cheaply.
+  if (UseSwitchConditionAsTableIndex && (NeedMask || HasBooleanBitmap)) {
+    // Price unusual bitmap widths such as i22 at the legal register width.
+    Type *ShiftTy =
+        NeedMask ? IntegerType::get(SI->getContext(), MaskWidth)
+                 : DL.getSmallestLegalIntType(SI->getContext(), TableSize);
+    InstructionCost ShiftCost =
+        TTI.getArithmeticInstrCost(Instruction::LShr, ShiftTy);
+    if (ShiftCost >= TTI::TCC_Expensive && ShiftCost >= SI->getNumCases())
+      return false;
+  }
 
   Builder.SetInsertPoint(SI);
   // TableIndex is the switch condition - TableIndexOffset if we don't
@@ -7493,11 +7514,8 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
     LookupBB = BasicBlock::Create(Mod.getContext(), "switch.lookup",
                                   CommonDest->getParent(), CommonDest);
 
-    // Make the mask's bitwidth at least 8-bit and a power-of-2 to avoid
-    // unnecessary illegal types.
-    uint64_t TableSizePowOf2 = NextPowerOf2(std::max(7ULL, TableSize - 1ULL));
-    APInt MaskInt(TableSizePowOf2, 0);
-    APInt One(TableSizePowOf2, 1);
+    APInt MaskInt(MaskWidth, 0);
+    APInt One(MaskWidth, 1);
     // Build bitmask; fill in a 1 bit for every case.
     const ResultListTy &ResultList = ResultLists[PHIs[0]];
     for (const auto &Result : ResultList) {

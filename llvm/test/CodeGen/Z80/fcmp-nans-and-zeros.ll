@@ -20,12 +20,12 @@
 ; CHECK: call __lcmpu
 ; CHECK: ret
 ; MIR-LABEL: name: unordered32
-; MIR: CALL24 &_land,
+; MIR: G_AND %{{[0-9]+}}, %{{[0-9]+}}
 ; MIR: CALL24 &_lcmpu,
 ; MIR: %[[LNAN:[0-9]+]]:r8(s1) = SetCC 3, implicit $f
 ; MIR: %[[LANY:[0-9]+]]:_(s8) = G_ANYEXT %[[LNAN]](s1)
 ; MIR: %[[LCLASS:[0-9]+]]:_(s8) = G_OR %{{[0-9]+}}, %[[LANY]]
-; MIR: CALL24 &_land,
+; MIR: G_AND %{{[0-9]+}}, %{{[0-9]+}}
 ; MIR: CALL24 &_lcmpu,
 ; MIR: %[[RNAN:[0-9]+]]:r8(s1) = SetCC 3, implicit $f
 ; MIR: %[[RANY:[0-9]+]]:_(s8) = G_ANYEXT %[[RNAN]](s1)
@@ -76,50 +76,34 @@ define i1 @ordered64(double %a, double %b) {
 ; MIR: %[[LHIGH:[0-9]+]]:_(s8) = G_LOAD
 ; MIR: %[[RLOW:[0-9]+]]:_(s24) = G_LOAD
 ; MIR: %[[RHIGH:[0-9]+]]:_(s8) = G_LOAD
-; MIR: %[[MASKLOW:[0-9]+]]:_(s24) = G_CONSTANT i24 -1
 ; MIR: %[[MASKHIGH:[0-9]+]]:_(s8) = G_CONSTANT i8 127
-; MIR: CALL24 &_land,
+; MIR: G_AND %[[LHIGH]], %[[MASKHIGH]]
 ; MIR: CALL24 &_lcmpu,
 ; MIR: %[[LNAN:[0-9]+]]:r8(s1) = SetCC 3, implicit $f
 ; MIR: %[[LANY:[0-9]+]]:_(s8) = G_ANYEXT %[[LNAN]](s1)
 ; MIR: %[[LCLASS:[0-9]+]]:_(s8) = G_OR %{{[0-9]+}}, %[[LANY]]
-; MIR: CALL24 &_land,
+; MIR: G_AND %[[RHIGH]], %[[MASKHIGH]]
 ; MIR: CALL24 &_lcmpu,
 ; MIR: %[[RNAN:[0-9]+]]:r8(s1) = SetCC 3, implicit $f
 ; MIR: %[[RANY:[0-9]+]]:_(s8) = G_ANYEXT %[[RNAN]](s1)
 ; MIR: %[[RCLASS:[0-9]+]]:_(s8) = G_OR %{{[0-9]+}}, %[[RANY]]
 ; MIR: %[[UNORDERED:[0-9]+]]:_(s8) = G_OR %[[LCLASS]], %[[RCLASS]]
-; MIR: %[[ZEROLOW:[0-9]+]]:_(s24) = G_CONSTANT i24 0
-; MIR: %[[ZEROHIGH:[0-9]+]]:_(s8) = G_CONSTANT i8 0
+; MIR: %[[LABSHIGH:[0-9]+]]:_(s8) = G_AND %[[LHIGH]], %[[MASKHIGH]]
 ; MIR: $uhl = COPY %[[LLOW]](s24)
-; MIR: $e = COPY %[[LHIGH]](s8)
-; MIR: $ubc = COPY %[[MASKLOW]](s24)
-; MIR: $a = COPY %[[MASKHIGH]](s8)
-; MIR: CALL24 &_land,
-; MIR: %[[LABSLOW:[0-9]+]]:_(s24) = COPY $uhl
-; MIR: %[[LABSHIGH:[0-9]+]]:_(s8) = COPY $e
-; MIR: $uhl = COPY %[[LABSLOW]](s24)
 ; MIR: $e = COPY %[[LABSHIGH]](s8)
 ; MIR: CALL24 &_lcmpzero,
 ; MIR: %[[LISZERO:[0-9]+]]:r8(s1) = SetCC 1, implicit $f
-; MIR: %[[LCANONLOW:[0-9]+]]:_(s24) = G_SELECT %[[LISZERO]](s1), %[[ZEROLOW]], %[[LLOW]]
+; MIR: %[[ZEROHIGH:[0-9]+]]:_(s8) = G_CONSTANT i8 0
 ; MIR: %[[LCANONHIGH:[0-9]+]]:_(s8) = G_SELECT %[[LISZERO]](s1), %[[ZEROHIGH]], %[[LHIGH]]
+; MIR: %[[RABSHIGH:[0-9]+]]:_(s8) = G_AND %[[RHIGH]], %[[MASKHIGH]]
 ; MIR: $uhl = COPY %[[RLOW]](s24)
-; MIR: $e = COPY %[[RHIGH]](s8)
-; MIR: $ubc = COPY %[[MASKLOW]](s24)
-; MIR: $a = COPY %[[MASKHIGH]](s8)
-; MIR: CALL24 &_land,
-; MIR: %[[RABSLOW:[0-9]+]]:_(s24) = COPY $uhl
-; MIR: %[[RABSHIGH:[0-9]+]]:_(s8) = COPY $e
-; MIR: $uhl = COPY %[[RABSLOW]](s24)
 ; MIR: $e = COPY %[[RABSHIGH]](s8)
 ; MIR: CALL24 &_lcmpzero,
 ; MIR: %[[RISZERO:[0-9]+]]:r8(s1) = SetCC 1, implicit $f
-; MIR: %[[RCANONLOW:[0-9]+]]:_(s24) = G_SELECT %[[RISZERO]](s1), %[[ZEROLOW]], %[[RLOW]]
 ; MIR: %[[RCANONHIGH:[0-9]+]]:_(s8) = G_SELECT %[[RISZERO]](s1), %[[ZEROHIGH]], %[[RHIGH]]
-; MIR: $uhl = COPY %[[LCANONLOW]](s24)
+; MIR: $uhl = COPY %[[LLOW]](s24)
 ; MIR: $e = COPY %[[LCANONHIGH]](s8)
-; MIR: $ubc = COPY %[[RCANONLOW]](s24)
+; MIR: $ubc = COPY %[[RLOW]](s24)
 ; MIR: $a = COPY %[[RCANONHIGH]](s8)
 ; MIR: CALL24 &_fcmp,
 ; MIR: %[[NUMPRED:[0-9]+]]:r8(s1) = SetCC 7, implicit $f
@@ -224,12 +208,12 @@ define i1 @finite_strict_zero32(float %a, float %b) {
 ; CHECK-NOT: call __lcmpzero
 ; CHECK: ret
 ; MIR-LABEL: name: nan_fast_zero32
-; MIR: CALL24 &_land,
+; MIR: G_AND %{{[0-9]+}}, %{{[0-9]+}}
 ; MIR: CALL24 &_lcmpu,
 ; MIR: %[[LNAN:[0-9]+]]:r8(s1) = SetCC 3, implicit $f
 ; MIR: %[[LANY:[0-9]+]]:_(s8) = G_ANYEXT %[[LNAN]](s1)
 ; MIR: %[[LCLASS:[0-9]+]]:_(s8) = G_OR %{{[0-9]+}}, %[[LANY]]
-; MIR: CALL24 &_land,
+; MIR: G_AND %{{[0-9]+}}, %{{[0-9]+}}
 ; MIR: CALL24 &_lcmpu,
 ; MIR: %[[RNAN:[0-9]+]]:r8(s1) = SetCC 3, implicit $f
 ; MIR: %[[RANY:[0-9]+]]:_(s8) = G_ANYEXT %[[RNAN]](s1)
